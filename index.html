@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mapping India's Vegetation Cover &middot; MODIS Terra, 2001&ndash;2023</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<style>
+/* ============================================================
+   Design tokens
+   ============================================================ */
+:root{
+  --bg:            #FAFAFA;
+  --bg-raised:     #FFFFFF;
+  --ink:           #0F172A;
+  --ink-soft:      #475569;
+  --ink-faint:     #94A3B8;
+  --line:          #E5E7EB;
+  --line-strong:   #CBD5E1;
+
+  --accent:        #059669;
+  --accent-dark:   #047857;
+  --accent-soft:   #ECFDF5;
+
+  --c-vlow:  #9A3412;
+  --c-low:   #C2703D;
+  --c-mod:   #D4A017;
+  --c-high:  #65A30D;
+  --c-vhigh: #047857;
+
+  --font-head: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+*{ box-sizing:border-box; }
+html{ scroll-behavior:smooth; scroll-padding-top:96px; }
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--font-body);
+  font-size:16px;
+  line-height:1.6;
+  -webkit-font-smoothing:antialiased;
+}
+h1,h2,h3{ font-family:var(--font-head); margin:0; color:var(--ink); }
+p{ margin:0; }
+a{ color:inherit; }
+dl,dt,dd{ margin:0; }
+select{ font:inherit; }
+
+@media (prefers-reduced-motion: reduce){
+  html{ scroll-behavior:auto; }
+  *{ animation:none !important; transition:none !important; }
+}
+
+/* ============================================================
+   Signature element — the vegetation-scale hairline
+   (rust -> ochre -> gold -> olive -> emerald, repeated as
+   every section divider, tying the classification scale to
+   the page's own structure instead of a generic rule)
+   ============================================================ */
+.veg-rule{
+  height:3px;
+  width:100%;
+  background:linear-gradient(90deg,
+    var(--c-vlow) 0 20%,
+    var(--c-low) 20% 40%,
+    var(--c-mod) 40% 60%,
+    var(--c-high) 60% 80%,
+    var(--c-vhigh) 80% 100%);
+}
+
+/* ============================================================
+   Top meta strip
+   ============================================================ */
+.meta-strip{
+  background:var(--ink);
+  color:#CBD5E1;
+}
+.meta-strip-inner{
+  max-width:1220px; margin:0 auto;
+  padding:9px 28px;
+  display:flex; align-items:center; gap:10px;
+  font-family:var(--font-mono);
+  font-size:0.68rem;
+  letter-spacing:0.09em;
+  text-transform:uppercase;
+  white-space:nowrap;
+  overflow-x:auto;
+}
+.meta-strip-sep{ color:#475569; }
+.meta-strip-right{ margin-left:auto; color:var(--accent); }
+
+/* ============================================================
+   Sticky tab bar — underline indicator, not pills
+   ============================================================ */
+.tabbar{
+  position:sticky; top:0; z-index:50;
+  background:rgba(250,250,250,0.92);
+  backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.tabbar-inner{
+  max-width:1220px; margin:0 auto;
+  padding:0 28px;
+  display:flex; gap:34px;
+  overflow-x:auto;
+}
+.tab-link{
+  position:relative;
+  font-family:var(--font-head);
+  font-weight:600;
+  font-size:0.88rem;
+  color:var(--ink-faint);
+  text-decoration:none;
+  padding:16px 0 14px;
+  white-space:nowrap;
+  transition:color .15s ease;
+}
+.tab-link:hover{ color:var(--ink); }
+.tab-link.active{ color:var(--ink); }
+.tab-indicator{
+  position:absolute;
+  bottom:-1px; left:0;
+  height:2px;
+  background:var(--accent);
+  transition:transform .28s cubic-bezier(.65,0,.35,1), width .28s cubic-bezier(.65,0,.35,1);
+  width:0;
+}
+
+/* ============================================================
+   Shell / shared section rhythm
+   ============================================================ */
+.report-shell{ max-width:1220px; margin:0 auto; }
+section, header.header-section{ padding:64px 28px; }
+.section-label{
+  font-family:var(--font-mono);
+  font-size:0.72rem;
+  letter-spacing:0.1em;
+  text-transform:uppercase;
+  color:var(--accent-dark);
+  margin-bottom:14px;
+}
+.section-title{
+  font-size:clamp(1.5rem, 2.4vw, 2rem);
+  font-weight:700;
+  letter-spacing:-0.01em;
+  max-width:26ch;
+}
+.section-intro{
+  margin-top:14px;
+  color:var(--ink-soft);
+  font-size:1.02rem;
+  max-width:62ch;
+}
+
+/* ============================================================
+   Header / context
+   ============================================================ */
+.header-section{ padding-bottom:44px; }
+.header-grid{
+  display:grid;
+  grid-template-columns:1.5fr 1fr;
+  gap:64px;
+  align-items:start;
+}
+.eyebrow{
+  font-family:var(--font-mono);
+  font-size:0.74rem;
+  letter-spacing:0.1em;
+  text-transform:uppercase;
+  color:var(--accent-dark);
+  margin-bottom:18px;
+}
+.header-title-col h1{
+  font-size:clamp(2.3rem, 4.6vw, 3.6rem);
+  font-weight:800;
+  line-height:1.05;
+  letter-spacing:-0.02em;
+}
+.accent-dot{ color:var(--accent); }
+.lede{
+  margin-top:22px;
+  font-size:1.12rem;
+  color:var(--ink-soft);
+  max-width:46ch;
+  line-height:1.55;
+}
+
+.meta-list{
+  border-top:1px solid var(--line);
+}
+.meta-row{
+  display:flex; justify-content:space-between; gap:16px;
+  padding:13px 0;
+  border-bottom:1px solid var(--line);
+}
+.meta-row dt{
+  font-family:var(--font-mono);
+  font-size:0.72rem;
+  letter-spacing:0.06em;
+  text-transform:uppercase;
+  color:var(--ink-faint);
+  padding-top:2px;
+  flex-shrink:0;
+}
+.meta-row dd{
+  font-weight:600;
+  font-size:0.94rem;
+  text-align:right;
+  color:var(--ink);
+}
+.meta-row dd[contenteditable="true"]{
+  outline:none;
+  border-bottom:1px dashed var(--line-strong);
+  cursor:text;
+  min-width:80px;
+}
+.meta-row dd[contenteditable="true"]:focus{ border-bottom-color:var(--accent); }
+
+.intro-para{
+  margin-top:48px;
+  padding-top:44px;
+  border-top:1px solid var(--line);
+  max-width:78ch;
+  font-size:1.08rem;
+  color:var(--ink-soft);
+  line-height:1.75;
+}
+.dropcap{
+  float:left;
+  font-family:var(--font-head);
+  font-weight:800;
+  font-size:3.6rem;
+  line-height:0.78;
+  color:var(--ink);
+  padding-right:10px;
+  padding-top:6px;
+}
+
+/* ============================================================
+   Methodology — column dividers, no boxed cards
+   ============================================================ */
+.methodology{ padding-top:0; }
+.method-grid{
+  display:grid;
+  grid-template-columns:repeat(3, 1fr);
+  gap:0;
+  margin-top:8px;
+}
+.method-col{
+  padding:0 32px;
+  border-left:1px solid var(--line);
+}
+.method-col:first-child{ padding-left:0; border-left:none; }
+.method-k{
+  display:block;
+  font-family:var(--font-mono);
+  font-size:0.74rem;
+  letter-spacing:0.05em;
+  text-transform:uppercase;
+  color:var(--accent-dark);
+  margin-bottom:12px;
+}
+.method-col p{ color:var(--ink-soft); font-size:0.95rem; line-height:1.65; }
+.method-col b{ color:var(--ink); font-weight:600; }
+
+/* ============================================================
+   Map section
+   ============================================================ */
+.map-frame-block{ margin-top:36px; }
+.map-meta-bar{
+  display:flex; align-items:center; justify-content:space-between;
+  gap:16px; flex-wrap:wrap;
+  padding-bottom:16px;
+  border-bottom:1px solid var(--line-strong);
+}
+.map-meta-text{ display:flex; align-items:baseline; gap:10px; font-size:0.92rem; }
+.map-meta-label{
+  font-family:var(--font-mono);
+  font-size:0.7rem;
+  letter-spacing:0.08em;
+  text-transform:uppercase;
+  color:var(--ink-faint);
+}
+.link-button{
+  display:inline-flex; align-items:center; gap:8px;
+  font-family:var(--font-head);
+  font-weight:600;
+  font-size:0.88rem;
+  color:var(--accent-dark);
+  text-decoration:none;
+  border-bottom:1.5px solid var(--accent);
+  padding-bottom:2px;
+  transition:color .15s ease, border-color .15s ease, gap .15s ease;
+  white-space:nowrap;
+}
+.link-button:hover{ color:var(--accent); gap:11px; }
+.link-button svg{ width:15px; height:15px; }
+
+.map-frame-wrap{
+  position:relative;
+  margin-top:22px;
+  background:var(--bg-raised);
+  border:1px solid var(--line-strong);
+}
+.map-frame-wrap iframe{
+  width:100%; height:620px; border:none; display:block;
+}
+.map-fallback{
+  position:absolute; inset:0;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:18px; text-align:center; padding:36px;
+  background:var(--bg-raised);
+}
+.map-fallback[hidden]{ display:none; }
+.map-fallback p{ max-width:44ch; color:var(--ink-soft); font-size:0.95rem; }
+
+.map-instruction{
+  margin-top:18px;
+  font-size:0.9rem;
+  color:var(--ink-faint);
+  max-width:70ch;
+}
+
+/* ============================================================
+   Chart section
+   ============================================================ */
+.select-block{
+  position:relative;
+  margin-top:36px;
+  border-bottom:2px solid var(--ink);
+}
+.select-icon{
+  position:absolute; left:2px; top:50%; transform:translateY(-50%);
+  width:19px; height:19px; color:var(--ink-faint); pointer-events:none;
+}
+select#stateSelect{
+  width:100%;
+  appearance:none; -webkit-appearance:none;
+  background:transparent url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="%23475569" stroke-width="2.4"><path d="M6 9l6 6 6-6"/></svg>') no-repeat right 4px center;
+  border:none;
+  padding:16px 32px 16px 32px;
+  font-family:var(--font-head);
+  font-weight:700;
+  font-size:1.35rem;
+  color:var(--ink);
+  cursor:pointer;
+}
+select#stateSelect:focus{ outline:none; }
+.select-block:focus-within{ border-bottom-color:var(--accent); }
+
+.avg-row{
+  display:flex; flex-wrap:wrap;
+  margin-top:20px;
+}
+.avg-chip{
+  font-family:var(--font-mono);
+  font-size:0.86rem;
+  color:var(--ink-soft);
+  padding:0 22px;
+  border-left:1px solid var(--line);
+}
+.avg-chip:first-child{ padding-left:0; border-left:none; }
+.avg-chip b{ color:var(--accent-dark); font-weight:600; }
+
+.chart-legend{
+  display:flex; flex-wrap:wrap; gap:0;
+  margin-top:36px;
+  border-top:1px solid var(--line);
+  border-bottom:1px solid var(--line);
+}
+.legend-item{
+  display:flex; align-items:center; gap:8px;
+  font-size:0.84rem; font-weight:500; color:var(--ink-soft);
+  padding:12px 20px 12px 0;
+  margin-right:20px;
+}
+.legend-item:not(:last-child){ border-right:1px solid var(--line); }
+.legend-swatch{ width:9px; height:9px; border-radius:50%; flex-shrink:0; }
+
+.chart-canvas-wrap{ position:relative; height:440px; margin-top:28px; }
+.chart-caption{
+  margin-top:16px;
+  font-size:0.85rem;
+  color:var(--ink-faint);
+}
+
+.class-defs{
+  display:grid; grid-template-columns:repeat(5, 1fr);
+  gap:0;
+  margin-top:44px;
+  border-top:1px solid var(--line);
+  padding-top:24px;
+}
+.class-def{ padding:0 20px; border-left:1px solid var(--line); }
+.class-def:first-child{ padding-left:0; border-left:none; }
+.class-def .swatch{ width:24px; height:3px; margin-bottom:12px; }
+.class-def .name{ font-weight:700; font-size:0.88rem; margin-bottom:4px; }
+.class-def .range{ font-family:var(--font-mono); font-size:0.76rem; color:var(--ink-faint); }
+
+/* ============================================================
+   Interpretation
+   ============================================================ */
+.callout-row{
+  display:flex; flex-wrap:wrap;
+  margin-top:36px;
+  border-top:1px solid var(--line-strong);
+  border-bottom:1px solid var(--line-strong);
+}
+.callout{
+  flex:1 1 220px;
+  padding:28px 32px 28px 0;
+  margin-right:32px;
+  border-right:1px solid var(--line);
+}
+.callout:last-child{ border-right:none; margin-right:0; }
+.callout-num{
+  display:block;
+  font-family:var(--font-head);
+  font-weight:800;
+  font-size:clamp(2.2rem, 4vw, 3rem);
+  color:var(--accent-dark);
+  letter-spacing:-0.02em;
+  line-height:1;
+}
+.callout-unit{ font-size:0.5em; font-weight:600; color:var(--ink-faint); margin-left:4px; }
+.callout-label{
+  display:block; margin-top:10px;
+  font-size:0.86rem; color:var(--ink-soft);
+}
+
+.finding-row{
+  display:grid;
+  grid-template-columns:280px 1fr;
+  gap:40px;
+  padding:36px 0;
+  border-bottom:1px solid var(--line);
+}
+.finding-row:last-of-type{ border-bottom:none; }
+.finding-num{
+  font-family:var(--font-mono);
+  font-weight:600;
+  font-size:1.5rem;
+  color:var(--ink);
+  line-height:1.25;
+}
+.finding-num.up{ color:var(--accent-dark); }
+.finding-num.down{ color:var(--c-vlow); }
+.finding-text h3{
+  font-size:1.12rem; font-weight:700; margin-bottom:10px; letter-spacing:-0.01em;
+}
+.finding-text p{ color:var(--ink-soft); font-size:0.96rem; line-height:1.7; max-width:66ch; }
+.finding-text b{ color:var(--ink); font-weight:600; }
+
+/* ============================================================
+   Footer
+   ============================================================ */
+.report-footer{ margin-top:8px; }
+.footer-inner{
+  max-width:1220px; margin:0 auto;
+  padding:28px 28px 56px;
+  display:flex; justify-content:space-between; gap:20px; flex-wrap:wrap;
+  font-size:0.86rem; color:var(--ink-faint);
+}
+.footer-inner a{
+  color:var(--accent-dark); font-weight:600; text-decoration:none;
+  border-bottom:1px solid var(--accent);
+}
+
+/* ============================================================
+   Responsive
+   ============================================================ */
+@media (max-width: 880px){
+  section, header.header-section{ padding:44px 20px; }
+  .header-grid{ grid-template-columns:1fr; gap:36px; }
+  .meta-list{ margin-top:4px; }
+  .method-grid{ grid-template-columns:1fr; gap:24px; }
+  .method-col{ padding:0; border-left:none; padding-top:20px; border-top:1px solid var(--line); }
+  .method-col:first-child{ border-top:none; padding-top:0; }
+  .map-frame-wrap iframe{ height:420px; }
+  .class-defs{ grid-template-columns:repeat(2, 1fr); row-gap:20px; }
+  .class-def{ border-left:none; padding:0; }
+  .class-def:nth-child(odd){ padding-right:16px; }
+  .callout-row{ flex-direction:column; }
+  .callout{ border-right:none; margin-right:0; padding:20px 0; border-bottom:1px solid var(--line); }
+  .callout:last-child{ border-bottom:none; }
+  .finding-row{ grid-template-columns:1fr; gap:12px; }
+  .meta-strip-right{ display:none; }
+  select#stateSelect{ font-size:1.1rem; }
+}
+@media (max-width: 520px){
+  .dropcap{ font-size:2.6rem; }
+  .chart-canvas-wrap{ height:360px; }
+  .map-frame-wrap iframe{ height:340px; }
+}
+
+</style>
+</head>
+<body>
+
+<!-- ===== top meta strip ===== -->
+<div class="meta-strip">
+  <div class="meta-strip-inner">
+    <span>GEOSPATIAL ANALYSIS REPORT</span>
+    <span class="meta-strip-sep">&middot;</span>
+    <span>DATASET SOURCE &bull; MODIS TERRA</span>
+    <span class="meta-strip-right">STAGE 3 OF 3</span>
+  </div>
+</div>
+
+<!-- ===== sticky tab bar ===== -->
+<nav class="tabbar" id="tabbar">
+  <div class="tabbar-inner">
+    <a href="#overview" class="tab-link" data-tab="overview">Overview</a>
+    <a href="#map" class="tab-link" data-tab="map">MODIS Map</a>
+    <a href="#chart" class="tab-link" data-tab="chart">State Chart</a>
+    <a href="#interpretation" class="tab-link" data-tab="interpretation">Interpretation</a>
+  </div>
+  <span class="tab-indicator" id="tabIndicator"></span>
+</nav>
+
+<div class="veg-rule" aria-hidden="true"></div>
+
+<div class="report-shell">
+
+  <!-- ===== header / context ===== -->
+  <header id="overview" class="header-section">
+    <div class="header-grid">
+      <div class="header-title-col">
+        <p class="eyebrow">Interactive Web Document</p>
+        <h1>Mapping India's<br>vegetation cover<span class="accent-dot">.</span></h1>
+        <p class="lede">A state-by-state reading of MODIS Terra vegetation index data across six census years, from 2001 to 2023 &mdash; paired with the live Earth Engine map that produced it.</p>
+      </div>
+     
+    </div>
+
+    <p class="intro-para">
+      <span class="dropcap">V</span>egetation cover is one of the clearest signals a satellite can read of how land is changing on the ground &mdash; where forests are holding, where farmland is greening, and where arid terrain stays sparse year after year. This report tracks that signal for every Indian state and union territory using MODIS-derived vegetation classification, comparing six reference years to see where cover increased, where it declined, and where it barely moved at all.
+    </p>
+  </header>
+
+  <!-- ===== methodology ===== -->
+  <section class="methodology">
+    <p class="section-label">Dataset &amp; Methodology</p>
+    <div class="method-grid">
+      <div class="method-col">
+        <span class="method-k">01 &mdash; Data Source</span>
+        <p>MODIS Terra Vegetation Index (NDVI-derived), classified per pixel into five vegetation-density classes and aggregated to state and union-territory level.</p>
+      </div>
+      <div class="method-col">
+        <span class="method-k">02 &mdash; Temporal Coverage</span>
+        <p>Six reference years spanning <b>2001&ndash;2023</b> (2001, 2005, 2010, 2015, 2020, 2023), enabling a direct comparison of 2001 conditions against 2023.</p>
+      </div>
+      <div class="method-col">
+        <span class="method-k">03 &mdash; Spatial Coverage</span>
+        <p>State-level administrative boundaries across India &mdash; 40 units in total, including a small number of disputed / undesignated boundary zones retained as-reported.</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="veg-rule" aria-hidden="true"></div>
+
+  <!-- ===== map section ===== -->
+  <section id="map" class="map-section">
+    <p class="section-label">Output 01 &mdash; MODIS Map</p>
+    <h2 class="section-title">The live Earth Engine app, embedded directly</h2>
+    <p class="section-intro">This is the public Earth Engine application itself, not a static export. Use the year slider and layer controls inside it to step through 2001&ndash;2023, toggle state boundaries, and read the on-map legend.</p>
+
+    <div class="map-frame-block">
+      <div class="map-meta-bar">
+        <div class="map-meta-text">
+          <span class="map-meta-label">Layer</span>
+          <span>MODIS NDVI Animation, 2001&ndash;2023</span>
+        </div>
+        <a class="link-button" href="https://preeti-ee.projects.earthengine.app/view/modis-ndvi-animation--gee" target="_blank" rel="noopener">
+          Open Earth Engine App in New Tab
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M9 7h8v8"/></svg>
+        </a>
+      </div>
+
+      <div class="map-frame-wrap">
+        <iframe id="eeFrame" src="https://preeti-ee.projects.earthengine.app/view/modis-ndvi-animation--gee" loading="lazy" title="MODIS NDVI Animation Earth Engine App" referrerpolicy="no-referrer-when-downgrade"></iframe>
+        <div class="map-fallback" id="mapFallback" hidden>
+          <p>The embedded map didn't load &mdash; some browsers block framed Earth Engine apps. Open it directly instead; the year slider, boundaries, and legend all work the same way.</p>
+          <a class="link-button" href="https://preeti-ee.projects.earthengine.app/view/modis-ndvi-animation--gee" target="_blank" rel="noopener">
+            Open the MODIS map
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M9 7h8v8"/></svg>
+          </a>
+        </div>
+      </div>
+
+      <p class="map-instruction">Inside the app: drag the year slider to change the reference year, use the layers panel to toggle state boundaries on or off, and read vegetation classes from the legend in the bottom corner.</p>
+    </div>
+  </section>
+
+  <div class="veg-rule" aria-hidden="true"></div>
+
+  <!-- ===== chart section ===== -->
+  <section id="chart" class="chart-section">
+    <p class="section-label">Output 02 &mdash; State-Filtered Stacked Chart</p>
+    <h2 class="section-title">One state, six years, five classes</h2>
+    <p class="section-intro">Select a state or union territory below. Each bar is a 100% stack of that year's land area across the five MODIS vegetation classes.</p>
+
+    <div class="select-block">
+      <svg class="select-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+      <select id="stateSelect" aria-label="Select a state or union territory"></select>
+    </div>
+
+    <div class="avg-row" id="avgRow"></div>
+
+    <div class="chart-legend" id="chartLegend"></div>
+
+    <div class="chart-canvas-wrap">
+      <canvas id="stackChart"></canvas>
+    </div>
+
+    <p class="chart-caption">Hover any segment for the exact state, year, vegetation class, and percentage of land area.</p>
+
+    <div class="class-defs" id="classDefs"></div>
+  </section>
+
+  <div class="veg-rule" aria-hidden="true"></div>
+
+  <!-- ===== interpretation ===== -->
+  <section id="interpretation" class="interp-section">
+    <p class="section-label">Output 03 &mdash; Interpretation &amp; Comparative Analysis</p>
+    <h2 class="section-title">What changed between 2001 and 2023</h2>
+
+    <div class="callout-row">
+      <div class="callout">
+        <span class="callout-num" id="statAvg2023">&mdash;</span>
+        <span class="callout-label">National avg. vegetation cover, 2023</span>
+      </div>
+      <div class="callout">
+        <span class="callout-num">+3.7<span class="callout-unit">pts</span></span>
+        <span class="callout-label">Net national change, 2001 &rarr; 2023</span>
+      </div>
+      <div class="callout">
+        <span class="callout-num" id="statStates">&mdash;</span>
+        <span class="callout-label">States &amp; union territories compared</span>
+      </div>
+    </div>
+
+    <div class="finding-row">
+      <div class="finding-num">76.9% &rarr; 80.6%</div>
+      <div class="finding-text">
+        <h3>National average cover rose, then held steady</h3>
+        <p>Averaged across all states and union territories (excluding disputed zones), vegetation cover moved from <b>76.9%</b> in 2001 to <b>80.6%</b> in 2023 &mdash; a net gain of roughly <b>3.7 percentage points</b>. Most of that increase happened by 2020 (81.3%), with 2023 essentially flat against it. The data shows the direction of the shift; it does not on its own explain the cause.</p>
+      </div>
+    </div>
+
+    <div class="finding-row">
+      <div class="finding-num up">+10.1 / +9.1 / +9.0</div>
+      <div class="finding-text">
+        <h3>Jharkhand, Gujarat, and Bihar gained the most</h3>
+        <p>Jharkhand rose from 74.8% to 84.9% average cover (<b>+10.1 pts</b>), Gujarat from 58.4% to 67.4% (<b>+9.1 pts</b>), and Bihar from 71.9% to 80.9% (<b>+9.0 pts</b>) between 2001 and 2023 &mdash; the three largest absolute increases in the dataset.</p>
+      </div>
+    </div>
+
+    <div class="finding-row">
+      <div class="finding-num down">&minus;4.6 / &minus;1.7 / &minus;1.3</div>
+      <div class="finding-text">
+        <h3>Lakshadweep, Andaman &amp; Nicobar, and Manipur declined slightly</h3>
+        <p>Lakshadweep fell from 89.9% to 85.3% (<b>&minus;4.6 pts</b>), Andaman &amp; Nicobar from 96.7% to 95.0% (<b>&minus;1.7 pts</b>), and Manipur from 95.5% to 94.2% (<b>&minus;1.3 pts</b>). Each began in the mid-to-high 90s, leaving little room to grow &mdash; small declines here read differently than the same drop would in a lower-cover state.</p>
+      </div>
+    </div>
+
+    <div class="finding-row">
+      <div class="finding-num">98%+</div>
+      <div class="finding-text">
+        <h3>The northeast and island belt stay near-saturated</h3>
+        <p>By 2023, Mizoram, Nagaland, Tripura, Meghalaya, and the Andaman &amp; Nicobar Islands each register more than 98% of land area in the Very High class &mdash; the densest, most stable cover in the dataset across all six years.</p>
+      </div>
+    </div>
+
+    <div class="finding-row">
+      <div class="finding-num">up to 80%</div>
+      <div class="finding-text">
+        <h3>Arid and high-altitude states carry the Very Low / Low share</h3>
+        <p>Ladakh combines to roughly 80% Very Low + Low cover in 2023, followed by Himachal Pradesh (~31%), Rajasthan (~25%), Sikkim (~21%), and Gujarat (~14%) &mdash; cold desert, thar desert, and semi-arid terrain that MODIS consistently reads as sparse across every reference year.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer class="report-footer">
+    <div class="veg-rule" aria-hidden="true"></div>
+    <div class="footer-inner">
+      <span>Data: MODIS Terra vegetation classification, 2001&ndash;2023.</span>
+      <a href="https://preeti-ee.projects.earthengine.app/view/modis-ndvi-animation--gee" target="_blank" rel="noopener">Open the Earth Engine map &rarr;</a>
+    </div>
+  </footer>
+
+</div>
+
+<script>
+const VEG_DATA = [{"state": "ANDAMAN & NICOBAR", "year": 2001, "avg": 96.65111926, "very_low": 0.006932711, "low": 0.003999512, "moderate": 0.105356526, "high": 0.8798157, "very_high": 99.00389555}, {"state": "ANDHRA PRADESH", "year": 2001, "avg": 78.59966034, "very_low": 0.157616372, "low": 1.494666983, "moderate": 8.859243453, "high": 38.32130441, "very_high": 51.16716878}, {"state": "ARUNACHAL PRADESH", "year": 2001, "avg": 87.06606975, "very_low": 0.083149232, "low": 3.637252053, "moderate": 3.580124075, "high": 10.4755212, "very_high": 82.22395343}, {"state": "ASSAM", "year": 2001, "avg": 86.5478171, "very_low": 0.473459441, "low": 2.541767598, "moderate": 2.232261508, "high": 12.01213652, "very_high": 82.74037494}, {"state": "BIHAR", "year": 2001, "avg": 71.8586603, "very_low": 0.829485268, "low": 1.956099, "moderate": 13.99776607, "high": 53.15784983, "very_high": 30.05879983}, {"state": "CHANDIGARH", "year": 2001, "avg": 67.5040829, "very_low": 0.0, "low": 0.54891014, "moderate": 20.88062168, "high": 70.64794785, "very_high": 7.922520322}, {"state": "CHHATTISGARH", "year": 2001, "avg": 80.0312349, "very_low": 0.089384819, "low": 1.021784766, "moderate": 9.443066804, "high": 28.41889301, "very_high": 61.0268706}, {"state": "DADRA & NAGAR HAVELI AND DAMAN & DIU", "year": 2001, "avg": 77.02554993, "very_low": 0.241061703, "low": 1.883039877, "moderate": 7.288597121, "high": 46.705771, "very_high": 43.8815303}, {"state": "DELHI", "year": 2001, "avg": 52.12726268, "very_low": 2.018900166, "low": 19.59996442, "moderate": 44.46009209, "high": 32.76619516, "very_high": 1.154848172}, {"state": "DISPUTED (MADHYA PRADESH & GUJARAT)", "year": 2001, "avg": 91.58253488, "very_low": 0.0, "low": 0.0, "moderate": 0.0, "high": 1.199272438, "very_high": 98.80072756}, {"state": "DISPUTED (MADHYA PRADESH & RAJASTHAN)", "year": 2001, "avg": 52.91256102, "very_low": 0.0, "low": 4.070736322, "moderate": 77.71787848, "high": 10.59830161, "very_high": 7.613083591}, {"state": "DISPUTED (RAJASTHAN & GUJARAT)", "year": 2001, "avg": 72.25444144, "very_low": 0.0, "low": 1.596558388, "moderate": 18.14288729, "high": 46.97165349, "very_high": 33.28890083}, {"state": "DISPUTED (WEST BENGAL, BIHAR & JHARKHAND)", "year": 2001, "avg": 54.99452757, "very_low": 19.03744792, "low": 10.14299486, "moderate": 19.50013932, "high": 28.78431881, "very_high": 22.53509908}, {"state": "GOA", "year": 2001, "avg": 89.06788984, "very_low": 0.034987291, "low": 0.213829245, "moderate": 2.78523834, "high": 11.70387836, "very_high": 85.26206676}, {"state": "GUJARAT", "year": 2001, "avg": 58.35727277, "very_low": 12.46991875, "low": 5.701179097, "moderate": 22.19278107, "high": 50.48864285, "very_high": 9.147478239}, {"state": "HARYANA", "year": 2001, "avg": 64.49010715, "very_low": 0.517627381, "low": 6.410543181, "moderate": 21.40576497, "high": 65.34744225, "very_high": 6.318622222}, {"state": "HIMACHAL PRADESH", "year": 2001, "avg": 59.90912565, "very_low": 13.55436039, "low": 20.05933126, "moderate": 6.232793181, "high": 25.31307608, "very_high": 34.84043909}, {"state": "JAMMU AND KASHMIR", "year": 2001, "avg": 71.62311883, "very_low": 2.24246114, "low": 6.411832471, "moderate": 7.629884398, "high": 49.54615068, "very_high": 34.16967131}, {"state": "JHARKHAND", "year": 2001, "avg": 74.8130544, "very_low": 0.129641921, "low": 1.232185977, "moderate": 12.03135284, "high": 44.09026506, "very_high": 42.5165542}, {"state": "KARNATAKA", "year": 2001, "avg": 79.65478591, "very_low": 0.05489281, "low": 0.251441122, "moderate": 2.68384132, "high": 55.92860897, "very_high": 41.08121578}, {"state": "KERALA", "year": 2001, "avg": 93.82714717, "very_low": 0.003112641, "low": 0.009522407, "moderate": 0.413571858, "high": 3.126160503, "very_high": 96.44763259}, {"state": "LADAKH", "year": 2001, "avg": 31.49474597, "very_low": 20.24966673, "low": 63.55592492, "moderate": 10.10456206, "high": 4.928804312, "very_high": 1.161041986}, {"state": "LAKSHADWEEP", "year": 2001, "avg": 89.89939916, "very_low": 1.01590019, "low": 0.234454908, "moderate": 2.002298369, "high": 11.64405384, "very_high": 85.10329269}, {"state": "MADHYA PRADESH", "year": 2001, "avg": 75.20119073, "very_low": 0.071300602, "low": 1.714054587, "moderate": 11.61267836, "high": 46.61933093, "very_high": 39.98263552}, {"state": "MAHARASHTRA", "year": 2001, "avg": 78.22832508, "very_low": 0.111008298, "low": 0.40169206, "moderate": 2.637116791, "high": 58.41681143, "very_high": 38.43337142}, {"state": "MANIPUR", "year": 2001, "avg": 95.47879367, "very_low": 0.0, "low": 0.008399881, "moderate": 0.903810931, "high": 4.077587956, "very_high": 95.01020123}, {"state": "MEGHALAYA", "year": 2001, "avg": 94.43918114, "very_low": 0.002714871, "low": 0.013274619, "moderate": 0.254090843, "high": 2.345171307, "very_high": 97.38474836}, {"state": "MIZORAM", "year": 2001, "avg": 98.48834894, "very_low": 0.0, "low": 0.000296, "moderate": 0.014788706, "high": 0.083623234, "very_high": 99.90129233}, {"state": "NAGALAND", "year": 2001, "avg": 95.4120054, "very_low": 0.0, "low": 0.006019296, "moderate": 0.041281584, "high": 0.843667916, "very_high": 99.1090312}, {"state": "ODISHA", "year": 2001, "avg": 81.36504041, "very_low": 0.290926847, "low": 1.02392068, "moderate": 6.707829676, "high": 29.30667417, "very_high": 62.67064862}, {"state": "PUDUCHERRY", "year": 2001, "avg": 81.0615765, "very_low": 0.016524389, "low": 0.920392581, "moderate": 5.088285859, "high": 27.15849301, "very_high": 66.81630416}, {"state": "PUNJAB", "year": 2001, "avg": 73.94290006, "very_low": 0.08909552, "low": 1.652011698, "moderate": 5.081045907, "high": 71.14559203, "very_high": 22.03225484}, {"state": "RAJASTHAN", "year": 2001, "avg": 45.2780157, "very_low": 22.84193195, "low": 11.46183893, "moderate": 36.55225835, "high": 22.94127008, "very_high": 6.202700682}, {"state": "SIKKIM", "year": 2001, "avg": 68.36578395, "very_low": 0.098743077, "low": 24.74117182, "moderate": 8.679255382, "high": 18.15926488, "very_high": 48.32156484}, {"state": "TAMIL NADU", "year": 2001, "avg": 81.00469916, "very_low": 0.064911793, "low": 0.982808712, "moderate": 3.880213069, "high": 36.63849504, "very_high": 58.43357139}, {"state": "TELANGANA", "year": 2001, "avg": 78.5738171, "very_low": 0.212833625, "low": 0.8838519, "moderate": 6.204095675, "high": 42.24940912, "very_high": 50.44980968}, {"state": "TRIPURA", "year": 2001, "avg": 95.56457524, "very_low": 0.0, "low": 0.0, "moderate": 0.104022283, "high": 1.264897777, "very_high": 98.63107994}, {"state": "UTTARAKHAND", "year": 2001, "avg": 72.60662576, "very_low": 5.505988476, "low": 9.473118223, "moderate": 5.066031129, "high": 29.38416509, "very_high": 50.57069708}, {"state": "UTTAR PRADESH", "year": 2001, "avg": 65.14192376, "very_low": 0.581095614, "low": 5.931458396, "moderate": 22.38878486, "high": 61.56366114, "very_high": 9.534999984}, {"state": "WEST BENGAL", "year": 2001, "avg": 77.87939898, "very_low": 0.35074353, "low": 0.872064106, "moderate": 6.347948947, "high": 38.78331185, "very_high": 53.64593157}, {"state": "ANDAMAN & NICOBAR", "year": 2005, "avg": 94.39924232, "very_low": 0.208393848, "low": 0.341358678, "moderate": 0.811178674, "high": 1.972858738, "very_high": 96.66621006}, {"state": "ANDHRA PRADESH", "year": 2005, "avg": 81.26580281, "very_low": 0.119963491, "low": 1.155152015, "moderate": 4.602164746, "high": 31.1901467, "very_high": 62.93257304}, {"state": "ARUNACHAL PRADESH", "year": 2005, "avg": 87.89082818, "very_low": 0.154769793, "low": 3.795015548, "moderate": 3.517378652, "high": 10.45786881, "very_high": 82.0749672}, {"state": "ASSAM", "year": 2005, "avg": 87.1791304, "very_low": 1.162189023, "low": 1.961534107, "moderate": 1.762847734, "high": 8.36787933, "very_high": 86.74554981}, {"state": "BIHAR", "year": 2005, "avg": 78.27387355, "very_low": 0.609284147, "low": 1.179336528, "moderate": 5.79341976, "high": 41.22596215, "very_high": 51.19199741}, {"state": "CHANDIGARH", "year": 2005, "avg": 66.48139378, "very_low": 0.0, "low": 1.079033491, "moderate": 26.11555061, "high": 62.71228776, "very_high": 10.09312813}, {"state": "CHHATTISGARH", "year": 2005, "avg": 86.7474655, "very_low": 0.069492912, "low": 0.256287638, "moderate": 1.086076846, "high": 16.52503571, "very_high": 82.06310689}, {"state": "DADRA & NAGAR HAVELI AND DAMAN & DIU", "year": 2005, "avg": 80.10395504, "very_low": 0.047658676, "low": 1.085942092, "moderate": 5.463866498, "high": 39.03748172, "very_high": 54.36505102}, {"state": "DELHI", "year": 2005, "avg": 57.04915375, "very_low": 1.525533194, "low": 8.293961019, "moderate": 46.42083443, "high": 40.10144036, "very_high": 3.658230993}, {"state": "DISPUTED (MADHYA PRADESH & GUJARAT)", "year": 2005, "avg": 92.68695663, "very_low": 0.0, "low": 0.0, "moderate": 0.0, "high": 0.624737197, "very_high": 99.3752628}, {"state": "DISPUTED (MADHYA PRADESH & RAJASTHAN)", "year": 2005, "avg": 61.03012572, "very_low": 0.0, "low": 0.356724699, "moderate": 59.10790925, "high": 23.12931324, "very_high": 17.40605281}, {"state": "DISPUTED (RAJASTHAN & GUJARAT)", "year": 2005, "avg": 86.26626567, "very_low": 0.0, "low": 0.0, "moderate": 0.496793314, "high": 20.50075434, "very_high": 79.00245234}, {"state": "DISPUTED (WEST BENGAL, BIHAR & JHARKHAND)", "year": 2005, "avg": 45.89770567, "very_low": 28.24245028, "low": 12.85438601, "moderate": 18.26079109, "high": 36.37083803, "very_high": 4.271534603}, {"state": "GOA", "year": 2005, "avg": 89.53476138, "very_low": 0.050612831, "low": 0.2939647, "moderate": 2.813215313, "high": 9.535384904, "very_high": 87.30682225}, {"state": "GUJARAT", "year": 2005, "avg": 69.30031773, "very_low": 12.7763766, "low": 3.250586125, "moderate": 7.21932667, "high": 25.74789304, "very_high": 51.00581757}, {"state": "HARYANA", "year": 2005, "avg": 67.46413345, "very_low": 0.168522085, "low": 4.82922908, "moderate": 17.071965, "high": 67.42356859, "very_high": 10.50671524}, {"state": "HIMACHAL PRADESH", "year": 2005, "avg": 61.82321405, "very_low": 2.973984326, "low": 29.7848425, "moderate": 6.596430279, "high": 18.10800926, "very_high": 42.53673364}, {"state": "JAMMU AND KASHMIR", "year": 2005, "avg": 73.32040186, "very_low": 1.568409372, "low": 6.515997054, "moderate": 6.602643719, "high": 41.98444449, "very_high": 43.32850536}, {"state": "JHARKHAND", "year": 2005, "avg": 83.92005607, "very_low": 0.104003232, "low": 0.155490169, "moderate": 1.887884088, "high": 25.24999477, "very_high": 72.60262774}, {"state": "KARNATAKA", "year": 2005, "avg": 80.20258053, "very_low": 0.041183012, "low": 0.533099689, "moderate": 4.43924349, "high": 43.98895563, "very_high": 50.99751818}, {"state": "KERALA", "year": 2005, "avg": 93.54037533, "very_low": 0.002250959, "low": 0.00897992, "moderate": 0.303098689, "high": 2.779628668, "very_high": 96.90604176}, {"state": "LADAKH", "year": 2005, "avg": 31.62932624, "very_low": 20.97960225, "low": 60.14968421, "moderate": 11.35691219, "high": 6.391282944, "very_high": 1.122518406}, {"state": "LAKSHADWEEP", "year": 2005, "avg": 88.30394397, "very_low": 0.711051036, "low": 0.584999419, "moderate": 6.2837097, "high": 13.40930214, "very_high": 79.0109377}, {"state": "MADHYA PRADESH", "year": 2005, "avg": 82.27302776, "very_low": 0.16467321, "low": 0.32689097, "moderate": 5.225100878, "high": 23.75558489, "very_high": 70.52775005}, {"state": "MAHARASHTRA", "year": 2005, "avg": 83.7238938, "very_low": 0.048523663, "low": 0.27702079, "moderate": 2.748755625, "high": 24.72179339, "very_high": 72.20390653}, {"state": "MANIPUR", "year": 2005, "avg": 95.57226166, "very_low": 0.0, "low": 0.002520606, "moderate": 0.168321634, "high": 1.932752605, "very_high": 97.89640515}, {"state": "MEGHALAYA", "year": 2005, "avg": 95.54492528, "very_low": 0.000448, "low": 0.012642106, "moderate": 0.189663471, "high": 0.792480909, "very_high": 99.00476575}, {"state": "MIZORAM", "year": 2005, "avg": 97.06123684, "very_low": 0.0, "low": 0.000887, "moderate": 0.00798615, "high": 0.067980398, "very_high": 99.92314609}, {"state": "NAGALAND", "year": 2005, "avg": 96.55128205, "very_low": 0.0, "low": 0.007524065, "moderate": 0.057932979, "high": 0.523062362, "very_high": 99.41148059}, {"state": "ODISHA", "year": 2005, "avg": 86.63606173, "very_low": 0.164905755, "low": 0.437712708, "moderate": 1.343897751, "high": 16.13961848, "very_high": 81.91386531}, {"state": "PUDUCHERRY", "year": 2005, "avg": 80.4279162, "very_low": 0.039140651, "low": 1.310435229, "moderate": 3.970420888, "high": 32.29676424, "very_high": 62.38323899}, {"state": "PUNJAB", "year": 2005, "avg": 75.59599066, "very_low": 0.032526677, "low": 0.887057768, "moderate": 4.94674432, "high": 65.582023, "very_high": 28.55164824}, {"state": "RAJASTHAN", "year": 2005, "avg": 45.18299594, "very_low": 32.7697312, "low": 6.575444009, "moderate": 20.50156943, "high": 24.02835385, "very_high": 16.12490151}, {"state": "SIKKIM", "year": 2005, "avg": 69.73888942, "very_low": 0.402704341, "low": 24.43207674, "moderate": 6.890973428, "high": 17.62509875, "very_high": 50.64914673}, {"state": "TAMIL NADU", "year": 2005, "avg": 81.96120878, "very_low": 0.038772358, "low": 0.583635714, "moderate": 2.366999735, "high": 36.11200773, "very_high": 60.89858446}, {"state": "TELANGANA", "year": 2005, "avg": 84.94551269, "very_low": 0.1270557, "low": 0.477334895, "moderate": 1.605916094, "high": 18.62166653, "very_high": 79.16802678}, {"state": "TRIPURA", "year": 2005, "avg": 95.10772848, "very_low": 0.0, "low": 0.001797505, "moderate": 0.071974822, "high": 0.948842473, "very_high": 98.9773852}, {"state": "UTTARAKHAND", "year": 2005, "avg": 74.88661161, "very_low": 0.677357623, "low": 15.42854048, "moderate": 3.203092404, "high": 15.2482163, "very_high": 65.44279319}, {"state": "UTTAR PRADESH", "year": 2005, "avg": 73.64706641, "very_low": 0.258366719, "low": 1.567700631, "moderate": 14.91309175, "high": 45.64034717, "very_high": 37.62049373}, {"state": "WEST BENGAL", "year": 2005, "avg": 83.59162521, "very_low": 0.173904403, "low": 0.709451844, "moderate": 2.051417192, "high": 21.05714526, "very_high": 76.00808131}, {"state": "ANDAMAN & NICOBAR", "year": 2010, "avg": 95.44157852, "very_low": 0.088545133, "low": 0.240375567, "moderate": 0.479836169, "high": 1.593910954, "very_high": 97.59733218}, {"state": "ANDHRA PRADESH", "year": 2010, "avg": 81.23013186, "very_low": 0.109735106, "low": 0.91449769, "moderate": 8.205243015, "high": 27.83866595, "very_high": 62.93185824}, {"state": "ARUNACHAL PRADESH", "year": 2010, "avg": 87.83427097, "very_low": 0.157332882, "low": 3.909837381, "moderate": 4.009591395, "high": 11.33762401, "very_high": 80.58561433}, {"state": "ASSAM", "year": 2010, "avg": 86.74759791, "very_low": 1.373143668, "low": 1.925322742, "moderate": 2.952146791, "high": 9.985074757, "very_high": 83.76431204}, {"state": "BIHAR", "year": 2010, "avg": 75.61517856, "very_low": 0.530881172, "low": 1.663427116, "moderate": 9.074732844, "high": 45.67614004, "very_high": 43.05481883}, {"state": "CHANDIGARH", "year": 2010, "avg": 70.36229809, "very_low": 0.0, "low": 0.275102026, "moderate": 15.33817333, "high": 67.33544055, "very_high": 17.05128409}, {"state": "CHHATTISGARH", "year": 2010, "avg": 85.47656399, "very_low": 0.058202557, "low": 0.374955251, "moderate": 1.738403886, "high": 25.11821986, "very_high": 72.71021844}, {"state": "DADRA & NAGAR HAVELI AND DAMAN & DIU", "year": 2010, "avg": 82.73595068, "very_low": 0.054368546, "low": 1.537017841, "moderate": 5.196391563, "high": 20.89284958, "very_high": 72.31937247}, {"state": "DELHI", "year": 2010, "avg": 52.98148363, "very_low": 2.209187866, "low": 16.65300263, "moderate": 48.79339056, "high": 29.68175297, "very_high": 2.662665966}, {"state": "DISPUTED (MADHYA PRADESH & GUJARAT)", "year": 2010, "avg": 92.61014486, "very_low": 0.0, "low": 0.0, "moderate": 0.0, "high": 0.0, "very_high": 100.0}, {"state": "DISPUTED (MADHYA PRADESH & RAJASTHAN)", "year": 2010, "avg": 59.7576079, "very_low": 0.0, "low": 7.542026188, "moderate": 51.05776533, "high": 36.58547106, "very_high": 4.814737424}, {"state": "DISPUTED (RAJASTHAN & GUJARAT)", "year": 2010, "avg": 85.54983279, "very_low": 0.0, "low": 0.107932616, "moderate": 0.604702284, "high": 20.96405363, "very_high": 78.32331147}, {"state": "DISPUTED (WEST BENGAL, BIHAR & JHARKHAND)", "year": 2010, "avg": 34.71472789, "very_low": 41.39625091, "low": 18.60630114, "moderate": 21.34719122, "high": 18.65025673, "very_high": 0.0}, {"state": "GOA", "year": 2010, "avg": 91.93235685, "very_low": 0.038581805, "low": 0.17960403, "moderate": 2.516613902, "high": 5.313684313, "very_high": 91.95151595}, {"state": "GUJARAT", "year": 2010, "avg": 68.0108827, "very_low": 10.13285638, "low": 3.302470505, "moderate": 12.02519144, "high": 34.05789, "very_high": 40.48159168}, {"state": "HARYANA", "year": 2010, "avg": 66.3719851, "very_low": 0.171972136, "low": 4.899251896, "moderate": 24.98542366, "high": 54.92962655, "very_high": 15.01372576}, {"state": "HIMACHAL PRADESH", "year": 2010, "avg": 61.75213348, "very_low": 2.381488723, "low": 30.38578041, "moderate": 7.181563181, "high": 18.47936061, "very_high": 41.57180707}, {"state": "JAMMU AND KASHMIR", "year": 2010, "avg": 72.89063801, "very_low": 1.070627668, "low": 6.892198648, "moderate": 7.95769537, "high": 41.48915737, "very_high": 42.59032095}, {"state": "JHARKHAND", "year": 2010, "avg": 80.99602671, "very_low": 0.076654081, "low": 0.542903229, "moderate": 3.908160925, "high": 36.49062836, "very_high": 58.98165341}, {"state": "KARNATAKA", "year": 2010, "avg": 79.8679306, "very_low": 0.075170604, "low": 0.618530358, "moderate": 7.643401246, "high": 36.6158634, "very_high": 55.04703439}, {"state": "KERALA", "year": 2010, "avg": 94.02274313, "very_low": 0.002087027, "low": 0.040691578, "moderate": 0.419217171, "high": 2.460069232, "very_high": 97.07793499}, {"state": "LADAKH", "year": 2010, "avg": 32.83436491, "very_low": 19.24346019, "low": 60.67557765, "moderate": 12.49095646, "high": 6.276600969, "very_high": 1.313404737}, {"state": "LAKSHADWEEP", "year": 2010, "avg": 89.22335043, "very_low": 0.478203293, "low": 0.565660925, "moderate": 5.974886531, "high": 10.72055334, "very_high": 82.26069591}, {"state": "MADHYA PRADESH", "year": 2010, "avg": 76.5934116, "very_low": 0.184964108, "low": 0.98498629, "moderate": 9.910901193, "high": 48.07164755, "very_high": 40.84750086}, {"state": "MAHARASHTRA", "year": 2010, "avg": 81.50595244, "very_low": 0.063615222, "low": 0.296945228, "moderate": 3.440758155, "high": 33.96980479, "very_high": 62.2288766}, {"state": "MANIPUR", "year": 2010, "avg": 94.98772389, "very_low": 0.002520463, "low": 0.024365487, "moderate": 0.830396199, "high": 4.198274909, "very_high": 94.94444294}, {"state": "MEGHALAYA", "year": 2010, "avg": 95.0047391, "very_low": 4.37e-06, "low": 0.021836447, "moderate": 0.231654208, "high": 2.151175036, "very_high": 97.59532994}, {"state": "MIZORAM", "year": 2010, "avg": 98.68633505, "very_low": 0.0, "low": 0.00562046, "moderate": 0.042800849, "high": 0.126525033, "very_high": 99.82505366}, {"state": "NAGALAND", "year": 2010, "avg": 96.68204257, "very_low": 0.0, "low": 0.00601934, "moderate": 0.100678019, "high": 0.960324617, "very_high": 98.93297802}, {"state": "ODISHA", "year": 2010, "avg": 86.61688894, "very_low": 0.146916484, "low": 0.496895765, "moderate": 1.930094102, "high": 16.96133236, "very_high": 80.46476129}, {"state": "PUDUCHERRY", "year": 2010, "avg": 82.84155248, "very_low": 0.151773607, "low": 0.907241042, "moderate": 4.768633393, "high": 19.74915081, "very_high": 74.42320115}, {"state": "PUNJAB", "year": 2010, "avg": 75.840991, "very_low": 0.033276688, "low": 0.560669159, "moderate": 4.656089245, "high": 62.08031206, "very_high": 32.66965285}, {"state": "RAJASTHAN", "year": 2010, "avg": 51.56618572, "very_low": 6.901085262, "low": 14.05023709, "moderate": 47.2346474, "high": 25.61934337, "very_high": 6.194686879}, {"state": "SIKKIM", "year": 2010, "avg": 68.23284649, "very_low": 0.123012569, "low": 25.77109966, "moderate": 8.987827706, "high": 15.45604642, "very_high": 49.66201365}, {"state": "TAMIL NADU", "year": 2010, "avg": 82.58666499, "very_low": 0.050205223, "low": 0.72593197, "moderate": 2.515140726, "high": 31.96037706, "very_high": 64.74834502}, {"state": "TELANGANA", "year": 2010, "avg": 84.03510876, "very_low": 0.172909884, "low": 0.744988527, "moderate": 2.788282092, "high": 17.93746202, "very_high": 78.35635747}, {"state": "TRIPURA", "year": 2010, "avg": 94.53150296, "very_low": 0.0, "low": 0.0, "moderate": 0.145847767, "high": 1.660915385, "very_high": 98.19323685}, {"state": "UTTARAKHAND", "year": 2010, "avg": 73.21583185, "very_low": 1.42584861, "low": 14.96236035, "moderate": 4.490817879, "high": 20.10165683, "very_high": 59.01931634}, {"state": "UTTAR PRADESH", "year": 2010, "avg": 69.2682974, "very_low": 0.337270829, "low": 4.519671588, "moderate": 20.11431642, "high": 48.19892916, "very_high": 26.829812}, {"state": "WEST BENGAL", "year": 2010, "avg": 82.04167269, "very_low": 0.236501601, "low": 0.889839577, "moderate": 3.468732776, "high": 25.85134359, "very_high": 69.55358246}, {"state": "ANDAMAN & NICOBAR", "year": 2015, "avg": 96.40863649, "very_low": 0.147200915, "low": 0.204034728, "moderate": 0.561003902, "high": 1.30303738, "very_high": 97.78472307}, {"state": "ANDHRA PRADESH", "year": 2015, "avg": 79.71896227, "very_low": 0.063776003, "low": 1.858161077, "moderate": 8.575770559, "high": 31.15225786, "very_high": 58.3500345}, {"state": "ARUNACHAL PRADESH", "year": 2015, "avg": 87.80063811, "very_low": 0.108759808, "low": 2.349776959, "moderate": 2.422273341, "high": 10.12663899, "very_high": 84.99255091}, {"state": "ASSAM", "year": 2015, "avg": 87.19333582, "very_low": 0.420021921, "low": 2.690278787, "moderate": 1.560430676, "high": 8.603636746, "very_high": 86.72563187}, {"state": "BIHAR", "year": 2015, "avg": 79.865844, "very_low": 0.390107487, "low": 1.130634215, "moderate": 4.60074487, "high": 32.21002653, "very_high": 61.6684869}, {"state": "CHANDIGARH", "year": 2015, "avg": 74.14043414, "very_low": 0.0, "low": 0.220039079, "moderate": 8.071481903, "high": 64.97844867, "very_high": 26.73003035}, {"state": "CHHATTISGARH", "year": 2015, "avg": 86.27428463, "very_low": 0.027019985, "low": 0.281762977, "moderate": 1.496993251, "high": 16.15692083, "very_high": 82.03730296}, {"state": "DADRA & NAGAR HAVELI AND DAMAN & DIU", "year": 2015, "avg": 82.11200662, "very_low": 0.032905352, "low": 0.993617731, "moderate": 6.252995287, "high": 21.71020799, "very_high": 71.01027364}, {"state": "DELHI", "year": 2015, "avg": 58.48248749, "very_low": 0.637399827, "low": 11.57423463, "moderate": 40.83513691, "high": 40.92485196, "very_high": 6.028376676}, {"state": "DISPUTED (MADHYA PRADESH & GUJARAT)", "year": 2015, "avg": 91.51101999, "very_low": 0.0, "low": 0.0, "moderate": 0.0, "high": 0.145028332, "very_high": 99.85497167}, {"state": "DISPUTED (MADHYA PRADESH & RAJASTHAN)", "year": 2015, "avg": 65.53298758, "very_low": 0.0, "low": 0.0, "moderate": 46.28962071, "high": 34.31176531, "very_high": 19.39861398}, {"state": "DISPUTED (RAJASTHAN & GUJARAT)", "year": 2015, "avg": 85.80810274, "very_low": 0.0, "low": 0.0, "moderate": 0.248391195, "high": 20.87760584, "very_high": 78.87400296}, {"state": "DISPUTED (WEST BENGAL, BIHAR & JHARKHAND)", "year": 2015, "avg": 40.35222599, "very_low": 1.746300806, "low": 61.05573593, "moderate": 15.72933816, "high": 12.68058975, "very_high": 8.788035352}, {"state": "GOA", "year": 2015, "avg": 92.82486716, "very_low": 0.098793044, "low": 0.125651618, "moderate": 1.629088293, "high": 4.644241055, "very_high": 93.50222599}, {"state": "GUJARAT", "year": 2015, "avg": 67.14090905, "very_low": 11.17276969, "low": 3.307507996, "moderate": 11.30194909, "high": 37.31604584, "very_high": 36.90172739}, {"state": "HARYANA", "year": 2015, "avg": 71.39192452, "very_low": 0.030861797, "low": 2.340214334, "moderate": 10.58069868, "high": 67.48019925, "very_high": 19.56802594}, {"state": "HIMACHAL PRADESH", "year": 2015, "avg": 63.95624492, "very_low": 3.342366884, "low": 27.77226383, "moderate": 6.81634025, "high": 14.33415704, "very_high": 47.734872}, {"state": "JAMMU AND KASHMIR", "year": 2015, "avg": 75.45731214, "very_low": 0.327761256, "low": 7.574272956, "moderate": 6.255324633, "high": 29.99997854, "very_high": 55.84266262}, {"state": "JHARKHAND", "year": 2015, "avg": 81.07080884, "very_low": 0.067805607, "low": 0.403984108, "moderate": 3.283433393, "high": 33.81536671, "very_high": 62.42941018}, {"state": "KARNATAKA", "year": 2015, "avg": 79.51212383, "very_low": 0.026536956, "low": 1.277247372, "moderate": 11.5228066, "high": 30.28850931, "very_high": 56.88489976}, {"state": "KERALA", "year": 2015, "avg": 95.68912013, "very_low": 0.001730879, "low": 0.010461004, "moderate": 0.255445175, "high": 1.752894119, "very_high": 97.97946882}, {"state": "LADAKH", "year": 2015, "avg": 33.66837955, "very_low": 7.440511604, "low": 72.19022141, "moderate": 12.63297234, "high": 6.29195324, "very_high": 1.44434141}, {"state": "LAKSHADWEEP", "year": 2015, "avg": 86.96849748, "very_low": 0.762164637, "low": 1.413056693, "moderate": 6.023653312, "high": 12.12004166, "very_high": 79.6810837}, {"state": "MADHYA PRADESH", "year": 2015, "avg": 80.88466398, "very_low": 0.281007212, "low": 0.662945826, "moderate": 4.99239729, "high": 31.6441542, "very_high": 62.41949547}, {"state": "MAHARASHTRA", "year": 2015, "avg": 82.03048288, "very_low": 0.061317063, "low": 0.559485482, "moderate": 6.525073276, "high": 22.07570467, "very_high": 70.77841951}, {"state": "MANIPUR", "year": 2015, "avg": 95.3202732, "very_low": 0.0, "low": 0.010082466, "moderate": 1.101759094, "high": 3.818175803, "very_high": 95.06998264}, {"state": "MEGHALAYA", "year": 2015, "avg": 94.94910463, "very_low": 0.000283, "low": 0.007410462, "moderate": 0.178630131, "high": 1.814679978, "very_high": 97.99899661}, {"state": "MIZORAM", "year": 2015, "avg": 98.41779041, "very_low": 0.0, "low": 0.001183251, "moderate": 0.031855126, "high": 0.120754456, "very_high": 99.84620717}, {"state": "NAGALAND", "year": 2015, "avg": 96.50795814, "very_low": 0.0, "low": 0.005267023, "moderate": 0.080433739, "high": 0.884215767, "very_high": 99.03008347}, {"state": "ODISHA", "year": 2015, "avg": 87.72183459, "very_low": 0.06242003, "low": 0.380591371, "moderate": 1.499839801, "high": 11.48967612, "very_high": 86.56747268}, {"state": "PUDUCHERRY", "year": 2015, "avg": 80.78146452, "very_low": 0.064869273, "low": 0.672973311, "moderate": 3.696868884, "high": 33.12817339, "very_high": 62.43711514}, {"state": "PUNJAB", "year": 2015, "avg": 80.41623344, "very_low": 0.018740794, "low": 0.354614362, "moderate": 2.255263861, "high": 39.04472778, "very_high": 58.3266532}, {"state": "RAJASTHAN", "year": 2015, "avg": 54.17781826, "very_low": 14.78226151, "low": 9.245438185, "moderate": 28.63233976, "high": 32.24212309, "very_high": 15.09783746}, {"state": "SIKKIM", "year": 2015, "avg": 70.81234482, "very_low": 0.154164372, "low": 21.88907326, "moderate": 8.825480697, "high": 15.95926197, "very_high": 53.17201969}, {"state": "TAMIL NADU", "year": 2015, "avg": 81.69298136, "very_low": 0.033111528, "low": 0.489429413, "moderate": 1.693035362, "high": 40.54619267, "very_high": 57.23823103}, {"state": "TELANGANA", "year": 2015, "avg": 83.6495155, "very_low": 0.110440933, "low": 0.520558911, "moderate": 2.318150174, "high": 25.41876986, "very_high": 71.63208012}, {"state": "TRIPURA", "year": 2015, "avg": 95.3593184, "very_low": 0.0, "low": 0.001198202, "moderate": 0.164394866, "high": 1.209533356, "very_high": 98.62487358}, {"state": "UTTARAKHAND", "year": 2015, "avg": 75.98413065, "very_low": 0.240466096, "low": 13.44281924, "moderate": 4.946330922, "high": 15.52259871, "very_high": 65.84778503}, {"state": "UTTAR PRADESH", "year": 2015, "avg": 72.33197258, "very_low": 0.1620337, "low": 2.912944874, "moderate": 11.24789811, "high": 58.05903633, "very_high": 27.61808699}, {"state": "WEST BENGAL", "year": 2015, "avg": 84.96611634, "very_low": 0.174318882, "low": 0.601164089, "moderate": 2.706170579, "high": 13.92847698, "very_high": 82.58986947}, {"state": "ANDAMAN & NICOBAR", "year": 2020, "avg": 94.6002562, "very_low": 0.160415872, "low": 0.155796781, "moderate": 0.333267159, "high": 1.538360381, "very_high": 97.81215981}, {"state": "ANDHRA PRADESH", "year": 2020, "avg": 84.79084061, "very_low": 0.160149451, "low": 0.605959146, "moderate": 3.401917427, "high": 21.63628181, "very_high": 74.19569216}, {"state": "ARUNACHAL PRADESH", "year": 2020, "avg": 89.87583706, "very_low": 0.276501456, "low": 2.743985214, "moderate": 2.753871843, "high": 10.18230486, "very_high": 84.04333663}, {"state": "ASSAM", "year": 2020, "avg": 88.41559234, "very_low": 1.462685318, "low": 1.698520818, "moderate": 3.221592811, "high": 6.240020545, "very_high": 87.37718051}, {"state": "BIHAR", "year": 2020, "avg": 78.12568233, "very_low": 0.579303057, "low": 0.816753646, "moderate": 7.757745381, "high": 38.01616579, "very_high": 52.83003213}, {"state": "CHANDIGARH", "year": 2020, "avg": 75.91685529, "very_low": 0.0, "low": 0.648886354, "moderate": 10.40574825, "high": 50.67763683, "very_high": 38.26772857}, {"state": "CHHATTISGARH", "year": 2020, "avg": 85.9419044, "very_low": 0.0346199, "low": 0.217167596, "moderate": 1.376838277, "high": 21.15637971, "very_high": 77.21499451}, {"state": "DADRA & NAGAR HAVELI AND DAMAN & DIU", "year": 2020, "avg": 80.90541445, "very_low": 0.0, "low": 0.856876937, "moderate": 5.467324593, "high": 29.76767969, "very_high": 63.90811878}, {"state": "DELHI", "year": 2020, "avg": 60.81489234, "very_low": 0.468513809, "low": 12.31302469, "moderate": 32.68860407, "high": 43.62550482, "very_high": 10.90435261}, {"state": "DISPUTED (MADHYA PRADESH & GUJARAT)", "year": 2020, "avg": 94.06671721, "very_low": 0.0, "low": 0.0, "moderate": 0.0, "high": 0.0, "very_high": 100.0}, {"state": "DISPUTED (MADHYA PRADESH & RAJASTHAN)", "year": 2020, "avg": 71.40514294, "very_low": 0.0, "low": 0.0, "moderate": 27.65526515, "high": 28.34714599, "very_high": 43.99758885}, {"state": "DISPUTED (RAJASTHAN & GUJARAT)", "year": 2020, "avg": 84.58997304, "very_low": 0.0, "low": 0.0, "moderate": 0.0, "high": 24.5656149, "very_high": 75.4343851}, {"state": "DISPUTED (WEST BENGAL, BIHAR & JHARKHAND)", "year": 2020, "avg": 43.44694019, "very_low": 28.77000717, "low": 9.855934395, "moderate": 41.02143362, "high": 18.34667704, "very_high": 2.00594778}, {"state": "GOA", "year": 2020, "avg": 87.92661592, "very_low": 0.069924993, "low": 0.100966354, "moderate": 2.428743063, "high": 13.47015856, "very_high": 83.93020703}, {"state": "GUJARAT", "year": 2020, "avg": 69.41815707, "very_low": 9.753663303, "low": 3.225151689, "moderate": 8.340189955, "high": 38.16491291, "very_high": 40.51608215}, {"state": "HARYANA", "year": 2020, "avg": 71.70109702, "very_low": 0.035406397, "low": 1.557077173, "moderate": 13.00745058, "high": 60.66209949, "very_high": 24.73796636}, {"state": "HIMACHAL PRADESH", "year": 2020, "avg": 63.84241654, "very_low": 4.06837686, "low": 26.62184635, "moderate": 7.553432632, "high": 14.38052556, "very_high": 47.3758186}, {"state": "JAMMU AND KASHMIR", "year": 2020, "avg": 76.36092196, "very_low": 1.39070512, "low": 6.106930775, "moderate": 5.756037777, "high": 28.92257232, "very_high": 57.82375401}, {"state": "JHARKHAND", "year": 2020, "avg": 81.31848079, "very_low": 0.066823415, "low": 0.389735019, "moderate": 3.842656617, "high": 33.37118107, "very_high": 62.32960387}, {"state": "KARNATAKA", "year": 2020, "avg": 83.61691561, "very_low": 0.048622984, "low": 0.25189221, "moderate": 2.82362188, "high": 29.35640239, "very_high": 67.51946054}, {"state": "KERALA", "year": 2020, "avg": 94.57113772, "very_low": 0.006143414, "low": 0.009348714, "moderate": 0.259768067, "high": 2.331830334, "very_high": 97.39290947}, {"state": "LADAKH", "year": 2020, "avg": 33.1095445, "very_low": 13.52457455, "low": 64.29749172, "moderate": 14.43630568, "high": 6.370943738, "very_high": 1.370684314}, {"state": "LAKSHADWEEP", "year": 2020, "avg": 88.83802453, "very_low": 0.454352697, "low": 0.06929295, "moderate": 3.603134329, "high": 15.66059269, "very_high": 80.21262734}, {"state": "MADHYA PRADESH", "year": 2020, "avg": 80.47288683, "very_low": 0.334439491, "low": 0.525551446, "moderate": 3.966307139, "high": 36.8910112, "very_high": 58.28269073}, {"state": "MAHARASHTRA", "year": 2020, "avg": 84.37402368, "very_low": 0.073361212, "low": 0.221022287, "moderate": 2.042128793, "high": 23.03647673, "very_high": 74.62701098}, {"state": "MANIPUR", "year": 2020, "avg": 95.07626896, "very_low": 0.0, "low": 0.045370382, "moderate": 0.796800146, "high": 4.127603147, "very_high": 95.03022633}, {"state": "MEGHALAYA", "year": 2020, "avg": 96.24474233, "very_low": 0.000511, "low": 0.003432232, "moderate": 0.210649732, "high": 1.457103171, "very_high": 98.3283038}, {"state": "MIZORAM", "year": 2020, "avg": 98.79428341, "very_low": 0.0, "low": 0.002070683, "moderate": 0.026401866, "high": 0.196926007, "very_high": 99.77460144}, {"state": "NAGALAND", "year": 2020, "avg": 97.45671503, "very_low": 0.0, "low": 0.001128628, "moderate": 0.076709081, "high": 0.564087662, "very_high": 99.35807463}, {"state": "ODISHA", "year": 2020, "avg": 88.65387991, "very_low": 0.066135226, "low": 0.315992992, "moderate": 1.114835263, "high": 10.83026748, "very_high": 87.67276904}, {"state": "PUDUCHERRY", "year": 2020, "avg": 84.19881416, "very_low": 0.044517752, "low": 0.151282719, "moderate": 3.382000717, "high": 17.24874503, "very_high": 79.17345378}, {"state": "PUNJAB", "year": 2020, "avg": 80.21621518, "very_low": 0.001860403, "low": 0.213073267, "moderate": 1.968699529, "high": 40.7637208, "very_high": 57.052646}, {"state": "RAJASTHAN", "year": 2020, "avg": 56.97399672, "very_low": 12.87507856, "low": 9.335434169, "moderate": 24.52416895, "high": 36.18077388, "very_high": 17.08454444}, {"state": "SIKKIM", "year": 2020, "avg": 71.57203084, "very_low": 0.131366494, "low": 20.68894922, "moderate": 9.490533513, "high": 19.43014361, "very_high": 50.25900716}, {"state": "TAMIL NADU", "year": 2020, "avg": 84.78386624, "very_low": 0.035646734, "low": 0.470585139, "moderate": 1.698014142, "high": 24.40816808, "very_high": 73.3875859}, {"state": "TELANGANA", "year": 2020, "avg": 85.86975241, "very_low": 0.199495716, "low": 0.579771369, "moderate": 2.029743113, "high": 12.5937621, "very_high": 84.59722771}, {"state": "TRIPURA", "year": 2020, "avg": 96.32459929, "very_low": 0.0, "low": 0.008387834, "moderate": 0.120537552, "high": 0.859728711, "very_high": 99.0113459}, {"state": "UTTARAKHAND", "year": 2020, "avg": 76.74271213, "very_low": 0.25276541, "low": 12.51241281, "moderate": 5.685983131, "high": 14.40358329, "very_high": 67.14525536}, {"state": "UTTAR PRADESH", "year": 2020, "avg": 74.55786028, "very_low": 0.19103044, "low": 1.401317736, "moderate": 10.84900888, "high": 50.77333405, "very_high": 36.7853089}, {"state": "WEST BENGAL", "year": 2020, "avg": 85.15787878, "very_low": 0.255851687, "low": 0.441292469, "moderate": 2.482570407, "high": 14.88925696, "very_high": 81.93102847}, {"state": "ANDAMAN & NICOBAR", "year": 2023, "avg": 94.99867854, "very_low": 0.118364227, "low": 0.109175318, "moderate": 0.41350488, "high": 1.280018609, "very_high": 98.07893697}, {"state": "ANDHRA PRADESH", "year": 2023, "avg": 80.70206741, "very_low": 0.125441225, "low": 2.137039628, "moderate": 5.808703045, "high": 31.63116715, "very_high": 60.29764895}, {"state": "ARUNACHAL PRADESH", "year": 2023, "avg": 88.38705154, "very_low": 0.23162087, "low": 2.504090866, "moderate": 2.284231343, "high": 10.89173195, "very_high": 84.08832497}, {"state": "ASSAM", "year": 2023, "avg": 88.4412269, "very_low": 0.93317076, "low": 2.311627659, "moderate": 1.71831355, "high": 6.411726483, "very_high": 88.62516155}, {"state": "BIHAR", "year": 2023, "avg": 80.87739313, "very_low": 0.517157557, "low": 1.54521501, "moderate": 4.196576186, "high": 24.04161598, "very_high": 69.69943526}, {"state": "CHANDIGARH", "year": 2023, "avg": 72.72470709, "very_low": 0.0, "low": 0.274669245, "moderate": 17.14363716, "high": 54.46320515, "very_high": 28.11848845}, {"state": "CHHATTISGARH", "year": 2023, "avg": 87.11761085, "very_low": 0.036010184, "low": 0.27221564, "moderate": 0.971796657, "high": 13.19488119, "very_high": 85.52509632}, {"state": "DADRA & NAGAR HAVELI AND DAMAN & DIU", "year": 2023, "avg": 80.18701303, "very_low": 0.02816068, "low": 0.865759218, "moderate": 7.148015951, "high": 29.52767502, "very_high": 62.43038913}, {"state": "DELHI", "year": 2023, "avg": 59.07070927, "very_low": 0.373369979, "low": 9.998828997, "moderate": 44.14078232, "high": 36.23119402, "very_high": 9.255824686}, {"state": "DISPUTED (MADHYA PRADESH & GUJARAT)", "year": 2023, "avg": 91.9733392, "very_low": 0.0, "low": 0.0, "moderate": 0.0, "high": 0.0, "very_high": 100.0}, {"state": "DISPUTED (MADHYA PRADESH & RAJASTHAN)", "year": 2023, "avg": 73.33822355, "very_low": 0.0, "low": 7.295497882, "moderate": 4.910692881, "high": 66.24144564, "very_high": 21.5523636}, {"state": "DISPUTED (RAJASTHAN & GUJARAT)", "year": 2023, "avg": 86.29846383, "very_low": 0.0, "low": 0.0, "moderate": 0.0, "high": 15.37069821, "very_high": 84.62930179}, {"state": "DISPUTED (WEST BENGAL, BIHAR & JHARKHAND)", "year": 2023, "avg": 58.32296869, "very_low": 6.374268244, "low": 12.46088773, "moderate": 15.01228942, "high": 62.55477146, "very_high": 3.597783144}, {"state": "GOA", "year": 2023, "avg": 93.05333301, "very_low": 0.120707706, "low": 0.129263545, "moderate": 1.393989913, "high": 4.305010059, "very_high": 94.05102878}, {"state": "GUJARAT", "year": 2023, "avg": 67.42210136, "very_low": 9.089780718, "low": 5.260913337, "moderate": 12.53065445, "high": 35.21213377, "very_high": 37.90651773}, {"state": "HARYANA", "year": 2023, "avg": 70.07251139, "very_low": 0.050516504, "low": 1.8621299, "moderate": 16.54810764, "high": 62.15069298, "very_high": 19.38855298}, {"state": "HIMACHAL PRADESH", "year": 2023, "avg": 63.84399488, "very_low": 3.721485632, "low": 27.64253707, "moderate": 6.871822924, "high": 13.25648219, "very_high": 48.50767218}, {"state": "JAMMU AND KASHMIR", "year": 2023, "avg": 75.59912575, "very_low": 0.398019855, "low": 7.320739941, "moderate": 5.83711161, "high": 31.1350405, "very_high": 55.3090881}, {"state": "JHARKHAND", "year": 2023, "avg": 84.92584787, "very_low": 0.045334981, "low": 0.327431072, "moderate": 1.552965014, "high": 20.54218696, "very_high": 77.53208197}, {"state": "KARNATAKA", "year": 2023, "avg": 80.50215841, "very_low": 0.041656793, "low": 1.099063387, "moderate": 7.966023395, "high": 34.19647021, "very_high": 56.69678622}, {"state": "KERALA", "year": 2023, "avg": 94.47742018, "very_low": 0.006353182, "low": 0.004396189, "moderate": 0.330080374, "high": 1.990991902, "very_high": 97.66817835}, {"state": "LADAKH", "year": 2023, "avg": 33.80680689, "very_low": 10.54573371, "low": 69.69980314, "moderate": 12.14564499, "high": 5.889768737, "very_high": 1.719049421}, {"state": "LAKSHADWEEP", "year": 2023, "avg": 85.25547937, "very_low": 1.317829626, "low": 1.478894429, "moderate": 4.695887846, "high": 22.05718003, "very_high": 70.45020807}, {"state": "MADHYA PRADESH", "year": 2023, "avg": 79.52354516, "very_low": 0.366215037, "low": 0.759773915, "moderate": 4.01702853, "high": 39.98381001, "very_high": 54.8731725}, {"state": "MAHARASHTRA", "year": 2023, "avg": 83.49370745, "very_low": 0.061930136, "low": 0.370090448, "moderate": 3.996593496, "high": 23.25795931, "very_high": 72.31342661}, {"state": "MANIPUR", "year": 2023, "avg": 94.17960539, "very_low": 0.00028, "low": 0.037518359, "moderate": 0.367625037, "high": 2.957308438, "very_high": 96.6372682}, {"state": "MEGHALAYA", "year": 2023, "avg": 95.96380706, "very_low": 0.000521, "low": 0.004838527, "moderate": 0.216500271, "high": 1.143465477, "very_high": 98.63467483}, {"state": "MIZORAM", "year": 2023, "avg": 97.55614381, "very_low": 0.0, "low": 0.001183215, "moderate": 0.042594295, "high": 0.169990914, "very_high": 99.78623158}, {"state": "NAGALAND", "year": 2023, "avg": 95.60612906, "very_low": 0.0, "low": 0.000752, "moderate": 0.106488295, "high": 0.424134713, "very_high": 99.46862458}, {"state": "ODISHA", "year": 2023, "avg": 88.80993749, "very_low": 0.057683744, "low": 0.421079151, "moderate": 0.800034631, "high": 7.588770599, "very_high": 91.13243187}, {"state": "PUDUCHERRY", "year": 2023, "avg": 82.26822244, "very_low": 0.008538124, "low": 0.18472789, "moderate": 3.883451746, "high": 21.16991993, "very_high": 74.75336231}, {"state": "PUNJAB", "year": 2023, "avg": 80.06794439, "very_low": 0.00642027, "low": 0.294462551, "moderate": 2.977507878, "high": 38.53036613, "very_high": 58.19124317}, {"state": "RAJASTHAN", "year": 2023, "avg": 53.67575638, "very_low": 8.165556276, "low": 16.63703938, "moderate": 32.30520708, "high": 33.18493886, "very_high": 9.707258415}, {"state": "SIKKIM", "year": 2023, "avg": 71.09308371, "very_low": 0.12866961, "low": 20.62681432, "moderate": 10.67850841, "high": 16.51143057, "very_high": 52.05457708}, {"state": "TAMIL NADU", "year": 2023, "avg": 83.57343958, "very_low": 0.033458701, "low": 0.583867416, "moderate": 1.720591357, "high": 28.69496042, "very_high": 68.96712211}, {"state": "TELANGANA", "year": 2023, "avg": 82.85776368, "very_low": 0.20228867, "low": 0.868851278, "moderate": 2.137929387, "high": 25.20373334, "very_high": 71.58719733}, {"state": "TRIPURA", "year": 2023, "avg": 95.59940354, "very_low": 0.0, "low": 0.0, "moderate": 0.12042607, "high": 0.647829295, "very_high": 99.23174463}, {"state": "UTTARAKHAND", "year": 2023, "avg": 76.43831062, "very_low": 0.233910476, "low": 13.36877893, "moderate": 5.235804724, "high": 13.26148151, "very_high": 67.90002436}, {"state": "UTTAR PRADESH", "year": 2023, "avg": 73.94309818, "very_low": 0.188731613, "low": 1.79430381, "moderate": 10.26154089, "high": 52.47999743, "very_high": 35.27542625}, {"state": "WEST BENGAL", "year": 2023, "avg": 85.88103278, "very_low": 0.15761228, "low": 0.571806863, "moderate": 2.374103041, "high": 10.5634539, "very_high": 86.33302392}];
+const STATE_ORDER = ["ANDAMAN & NICOBAR", "ANDHRA PRADESH", "ARUNACHAL PRADESH", "ASSAM", "BIHAR", "CHANDIGARH", "CHHATTISGARH", "DADRA & NAGAR HAVELI AND DAMAN & DIU", "DELHI", "GOA", "GUJARAT", "HARYANA", "HIMACHAL PRADESH", "JAMMU AND KASHMIR", "JHARKHAND", "KARNATAKA", "KERALA", "LADAKH", "LAKSHADWEEP", "MADHYA PRADESH", "MAHARASHTRA", "MANIPUR", "MEGHALAYA", "MIZORAM", "NAGALAND", "ODISHA", "PUDUCHERRY", "PUNJAB", "RAJASTHAN", "SIKKIM", "TAMIL NADU", "TELANGANA", "TRIPURA", "UTTAR PRADESH", "UTTARAKHAND", "WEST BENGAL", "DISPUTED (MADHYA PRADESH & GUJARAT)", "DISPUTED (MADHYA PRADESH & RAJASTHAN)", "DISPUTED (RAJASTHAN & GUJARAT)", "DISPUTED (WEST BENGAL, BIHAR & JHARKHAND)"];
+
+</script>
+<script>
+(function(){
+  "use strict";
+
+  if (typeof Chart === "undefined") {
+    const wrap = document.getElementById("stackChart");
+    if (wrap && wrap.parentElement) {
+      wrap.parentElement.innerHTML =
+        '<p style="padding:24px;color:#9A3412;font-size:0.9rem;font-family:Inter,sans-serif;">' +
+        "Chart.js failed to load from the CDN, so the chart can't render. " +
+        "Check your internet connection and reload the page." +
+        "</p>";
+    }
+    return;
+  }
+
+  // ---------- class colours (match veg-rule / map legend order) ----------
+  const CLASSES = [
+    { key: "very_low",  label: "Very Low",  color: "#9A3412" },
+    { key: "low",       label: "Low",       color: "#C2703D" },
+    { key: "moderate",  label: "Moderate",  color: "#D4A017" },
+    { key: "high",      label: "High",      color: "#65A30D" },
+    { key: "very_high", label: "Very High", color: "#047857" },
+  ];
+
+  const YEARS = [2001, 2005, 2010, 2015, 2020, 2023];
+
+  function titleCase(str){
+    return str.replace(/\w\S*/g, function(t){
+      const lower = t.toLowerCase();
+      if (["&","and","of"].includes(lower)) return lower;
+      return t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();
+    }).replace(/^\w/, c => c.toUpperCase());
+  }
+
+  // ---------- national average stat in hero ----------
+  function computeNationalAvg2023(){
+    const rows2023 = VEG_DATA.filter(r => r.year === 2023 && !r.state.startsWith("DISPUTED"));
+    const avg = rows2023.reduce((s, r) => s + r.avg, 0) / rows2023.length;
+    return avg;
+  }
+  const heroStat = document.getElementById("statAvg2023");
+  if (heroStat) heroStat.textContent = computeNationalAvg2023().toFixed(1) + "%";
+
+  const statesEl = document.getElementById("statStates");
+  if (statesEl) statesEl.textContent = STATE_ORDER.length;
+
+  // ---------- legend swatches (chart) ----------
+  const legendWrap = document.getElementById("chartLegend");
+  CLASSES.forEach(c => {
+    const item = document.createElement("div");
+    item.className = "legend-item";
+    item.innerHTML = `<span class="legend-swatch" style="background:${c.color}"></span>${c.label}`;
+    legendWrap.appendChild(item);
+  });
+
+  // ---------- class definition cards ----------
+  const defsWrap = document.getElementById("classDefs");
+  const RANGE_HINT = {
+    "Very Low": "sparse / bare",
+    "Low": "sparse cover",
+    "Moderate": "mixed cover",
+    "High": "dense cover",
+    "Very High": "dense / evergreen",
+  };
+  CLASSES.forEach(c => {
+    const div = document.createElement("div");
+    div.className = "class-def";
+    div.innerHTML = `
+      <div class="swatch" style="background:${c.color}"></div>
+      <div class="name">${c.label}</div>
+      <div class="range">${RANGE_HINT[c.label]}</div>
+    `;
+    defsWrap.appendChild(div);
+  });
+
+  // ---------- state selector ----------
+  const select = document.getElementById("stateSelect");
+  STATE_ORDER.forEach(s => {
+    const opt = document.createElement("option");
+    opt.value = s;
+    opt.textContent = titleCase(s);
+    select.appendChild(opt);
+  });
+  // default to a representative, well-known state
+  const defaultState = STATE_ORDER.includes("MAHARASHTRA") ? "MAHARASHTRA" : STATE_ORDER[0];
+  select.value = defaultState;
+
+  // ---------- build datasets for a given state ----------
+  function dataForState(stateName){
+    const byYear = {};
+    VEG_DATA.filter(r => r.state === stateName).forEach(r => { byYear[r.year] = r; });
+    return YEARS.map(y => byYear[y] || null);
+  }
+
+  function updateAvgRow(stateName){
+    const avgRow = document.getElementById("avgRow");
+    avgRow.innerHTML = "";
+    const rows = dataForState(stateName);
+    const first = rows[0], last = rows[rows.length - 1];
+    if (first && last){
+      const delta = (last.avg - first.avg);
+      const sign = delta >= 0 ? "+" : "";
+      const chip1 = document.createElement("div");
+      chip1.className = "avg-chip";
+      chip1.innerHTML = `2001 avg cover <b>${first.avg.toFixed(1)}%</b>`;
+      const chip2 = document.createElement("div");
+      chip2.className = "avg-chip";
+      chip2.innerHTML = `2023 avg cover <b>${last.avg.toFixed(1)}%</b>`;
+      const chip3 = document.createElement("div");
+      chip3.className = "avg-chip";
+      chip3.innerHTML = `Change <b>${sign}${delta.toFixed(1)} pts</b>`;
+      avgRow.appendChild(chip1);
+      avgRow.appendChild(chip2);
+      avgRow.appendChild(chip3);
+    }
+  }
+
+  let chart = null;
+  function renderChart(stateName){
+    const rows = dataForState(stateName);
+    const datasets = CLASSES.map(c => ({
+      label: c.label,
+      data: rows.map(r => r ? +r[c.key].toFixed(2) : 0),
+      backgroundColor: c.color,
+      borderRadius: 0,
+      stack: "veg",
+      borderColor: "#ffffff",
+      borderWidth: 1,
+    }));
+
+    const ctx = document.getElementById("stackChart").getContext("2d");
+    if (chart) chart.destroy();
+    chart = new Chart(ctx, {
+      type: "bar",
+      data: {
+        labels: YEARS.map(String),
+        datasets,
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 450 },
+        plugins: {
+          // title is carried by the section heading + select control above the
+          // canvas, so the in-chart title is left off to avoid repeating it.
+          title: { display: false },
+          legend: { display: false }, // custom legend rendered above
+          tooltip: {
+            backgroundColor: "#0F172A",
+            titleFont: { family: "IBM Plex Mono, monospace", size: 12 },
+            bodyFont: { family: "Inter, sans-serif", size: 12 },
+            padding: 12,
+            cornerRadius: 2,
+            callbacks: {
+              title: (items) => `${titleCase(stateName)} · ${items[0].label}`,
+              label: (item) => `${item.dataset.label}: ${item.formattedValue}%`,
+            }
+          },
+        },
+        scales: {
+          x: {
+            stacked: true,
+            title: { display: true, text: "Year", font: { family: "Plus Jakarta Sans, sans-serif", size: 12, weight: "600" }, color: "#475569" },
+            grid: { display: false },
+            ticks: { font: { family: "IBM Plex Mono, monospace", size: 12 }, color: "#475569" },
+          },
+          y: {
+            stacked: true,
+            min: 0,
+            max: 100,
+            title: { display: true, text: "Percentage of state area (%)", font: { family: "Plus Jakarta Sans, sans-serif", size: 12, weight: "600" }, color: "#475569" },
+            grid: { color: "#E5E7EB" },
+            ticks: {
+              callback: (v) => v + "%",
+              font: { family: "IBM Plex Mono, monospace", size: 11 },
+              color: "#94A3B8",
+            },
+          },
+        },
+        interaction: { mode: "index", intersect: false },
+      },
+    });
+  }
+
+  function update(){
+    const stateName = select.value;
+    renderChart(stateName);
+    updateAvgRow(stateName);
+  }
+
+  select.addEventListener("change", update);
+  update();
+
+  // ---------- iframe fallback: if the Earth Engine app refuses to embed, show a fallback ----------
+  const frame = document.getElementById("eeFrame");
+  const fallback = document.getElementById("mapFallback");
+  let loaded = false;
+
+  frame.addEventListener("load", () => { loaded = true; });
+
+  // Heuristic: if nothing fires within a few seconds, or the frame ends up blank
+  // (common when a host sends X-Frame-Options / CSP frame-ancestors), reveal the fallback CTA.
+  setTimeout(() => {
+    let blocked = false;
+    try {
+      // Cross-origin iframes throw on contentWindow access in some blocking scenarios;
+      // in most X-Frame-Options cases the frame simply never loads.
+      if (!loaded) blocked = true;
+    } catch (e) {
+      blocked = true;
+    }
+    if (blocked) {
+      fallback.hidden = false;
+    }
+  }, 3500);
+})();
+
+</script>
+<script>
+(function(){
+  "use strict";
+
+  const tabLinks = Array.from(document.querySelectorAll(".tab-link"));
+  const indicator = document.getElementById("tabIndicator");
+  const tabbarInner = document.querySelector(".tabbar-inner");
+  if (!tabLinks.length || !indicator || !tabbarInner) return;
+
+  const sections = tabLinks
+    .map(link => document.getElementById(link.dataset.tab))
+    .filter(Boolean);
+
+  function moveIndicatorTo(link){
+    tabLinks.forEach(l => l.classList.remove("active"));
+    link.classList.add("active");
+    const barRect = tabbarInner.getBoundingClientRect();
+    const linkRect = link.getBoundingClientRect();
+    indicator.style.width = linkRect.width + "px";
+    indicator.style.transform = `translateX(${linkRect.left - barRect.left + tabbarInner.scrollLeft}px)`;
+  }
+
+  // click: just let smooth-scroll (CSS) handle it; indicator updates via observer
+  tabLinks.forEach(link => {
+    link.addEventListener("click", () => {
+      // optimistic immediate highlight for responsiveness
+      moveIndicatorTo(link);
+    });
+  });
+
+  const observer = new IntersectionObserver((entries) => {
+    // pick the entry closest to the top that is currently intersecting
+    const visible = entries.filter(e => e.isIntersecting);
+    if (!visible.length) return;
+    visible.sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+    const activeId = visible[0].target.id;
+    const activeLink = tabLinks.find(l => l.dataset.tab === activeId);
+    if (activeLink) moveIndicatorTo(activeLink);
+  }, {
+    rootMargin: "-96px 0px -60% 0px",
+    threshold: [0, 0.1, 0.5],
+  });
+
+  sections.forEach(sec => observer.observe(sec));
+
+  // initialise on the first tab once fonts/layout settle
+  window.addEventListener("load", () => {
+    const first = tabLinks[0];
+    if (first) moveIndicatorTo(first);
+  });
+  window.addEventListener("resize", () => {
+    const active = document.querySelector(".tab-link.active") || tabLinks[0];
+    if (active) moveIndicatorTo(active);
+  });
+})();
+
+</script>
+</body>
+</html>
